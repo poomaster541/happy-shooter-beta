@@ -2,201 +2,420 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Happy Shooter - Ragdoll Prototype</title>
+  <title>Happy Shooter - Gory Edition</title>
   <style>
-    body {
-      margin: 0;
-      background: #1a1a2e;
-      color: white;
-      font-family: system-ui, sans-serif;
-      overflow: hidden;
-    }
-    canvas {
-      display: block;
-    }
+    body { margin: 0; background: #111; color: white; font-family: system-ui, sans-serif; overflow: hidden; }
+    canvas { display: block; }
     #ui {
-      position: absolute;
-      top: 12px;
-      left: 12px;
-      background: rgba(0,0,0,0.6);
-      padding: 10px 14px;
-      border-radius: 8px;
-      font-size: 14px;
-      line-height: 1.5;
-      pointer-events: none;
+      position: absolute; top: 12px; left: 12px;
+      background: rgba(0,0,0,0.7); padding: 12px 16px;
+      border-radius: 8px; font-size: 14px; line-height: 1.5;
+      pointer-events: none; z-index: 10;
+    }
+    #level-complete {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      background: rgba(0,0,0,0.85); padding: 30px 50px; border-radius: 12px;
+      text-align: center; display: none; z-index: 20;
+    }
+    #level-complete button {
+      margin-top: 15px; padding: 10px 24px; font-size: 16px;
+      background: #e94560; border: none; color: white; border-radius: 6px; cursor: pointer;
     }
   </style>
 </head>
 <body>
   <div id="ui">
-    <b>Happy Shooter</b><br>
-    A / D or ← → : Move<br>
-    W / Space / ↑ : Jump<br>
-    Mouse : Aim<br>
-    Left Click : Shoot<br>
-    R : Reset
+    <b>Happy Shooter - Gory Edition</b><br>
+    Level: <span id="level-num">1</span><br>
+    A/D or ←/→ : Move | W/Space : Jump<br>
+    Mouse : Aim | Left Click : Shoot | R : Restart Level
+  </div>
+
+  <div id="level-complete">
+    <h2>Level Complete!</h2>
+    <p>Ready for the next one?</p>
+    <button onclick="nextLevel()">Next Level</button>
   </div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
   <script>
-    const { Engine, Render, Runner, Bodies, Body, Constraint, Composite, Events, Mouse, MouseConstraint, Vector } = Matter;
+    const { Engine, Render, Runner, Bodies, Body, Constraint, Composite, Events, Vector, Query } = Matter;
 
-    // Setup
     const width = window.innerWidth;
     const height = window.innerHeight;
 
     const engine = Engine.create();
-    engine.world.gravity.y = 1.2;
+    engine.world.gravity.y = 1.35;
 
     const render = Render.create({
       element: document.body,
       engine: engine,
       options: {
-        width,
-        height,
+        width, height,
         wireframes: false,
         background: '#1a1a2e',
         showAngleIndicator: false
       }
     });
-
     Render.run(render);
     const runner = Runner.create();
     Runner.run(runner, engine);
 
-    // Ground + platforms
-    const ground = Bodies.rectangle(width/2, height - 20, width + 200, 60, {
-      isStatic: true,
-      render: { fillStyle: '#16213e' }
-    });
+    // ========== BLOOD SYSTEM ==========
+    const bloodParticles = [];
+    const bloodStains = [];
 
-    const platform1 = Bodies.rectangle(400, height - 180, 220, 20, {
-      isStatic: true,
-      render: { fillStyle: '#0f3460' }
-    });
+    function spawnBlood(x, y, amount = 12, force = 6) {
+      for (let i = 0; i < amount; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = Math.random() * force + 2;
+        const p = Bodies.circle(x, y, Math.random() * 3 + 1.5, {
+          frictionAir: 0.04,
+          density: 0.001,
+          restitution: 0.2,
+          render: { fillStyle: `rgb(${140 + Math.random()*80}, 0, 0)` },
+          label: 'blood',
+          life: 90 + Math.random() * 60
+        });
+        Body.setVelocity(p, {
+          x: Math.cos(angle) * speed,
+          y: Math.sin(angle) * speed - 3
+        });
+        Composite.add(engine.world, p);
+        bloodParticles.push(p);
+      }
+    }
 
-    const platform2 = Bodies.rectangle(width - 350, height - 280, 180, 20, {
-      isStatic: true,
-      render: { fillStyle: '#0f3460' }
-    });
-
-    Composite.add(engine.world, [ground, platform1, platform2]);
-
-    // ---------- RAGDOLL CREATION ----------
+    // ========== BETTER HUMANOID RAGDOLL ==========
     function createRagdoll(x, y, isPlayer = false) {
       const group = Body.nextGroup(true);
+      const color = isPlayer ? '#e94560' : '#999';
+      const dark = isPlayer ? '#c73e54' : '#777';
 
-      const head = Bodies.circle(x, y - 55, 14, {
+      // Body parts with better proportions
+      const head = Bodies.circle(x, y - 62, 13, {
         collisionFilter: { group },
-        friction: 0.8,
-        restitution: 0.1,
-        render: { fillStyle: isPlayer ? '#e94560' : '#aaaaaa' }
+        friction: 0.8, restitution: 0.1,
+        render: { fillStyle: color },
+        label: 'head', health: isPlayer ? 60 : 30
       });
 
-      const torso = Bodies.rectangle(x, y - 15, 28, 45, {
+      const torso = Bodies.rectangle(x, y - 18, 26, 42, {
         collisionFilter: { group },
-        chamfer: { radius: 8 },
-        friction: 0.8,
-        render: { fillStyle: isPlayer ? '#e94560' : '#888888' }
+        chamfer: { radius: 7 },
+        friction: 0.85,
+        render: { fillStyle: color },
+        label: 'torso', health: isPlayer ? 100 : 50
       });
 
-      const leftArm = Bodies.rectangle(x - 25, y - 25, 12, 35, {
-        collisionFilter: { group },
-        chamfer: { radius: 5 },
-        friction: 0.7,
-        render: { fillStyle: isPlayer ? '#ff6b6b' : '#777777' }
+      // Arms (upper + lower)
+      const leftUpperArm = Bodies.rectangle(x - 22, y - 28, 11, 28, {
+        collisionFilter: { group }, chamfer: { radius: 4 },
+        friction: 0.7, render: { fillStyle: dark },
+        label: 'leftUpperArm', health: 25
+      });
+      const leftLowerArm = Bodies.rectangle(x - 28, y - 5, 10, 26, {
+        collisionFilter: { group }, chamfer: { radius: 4 },
+        friction: 0.7, render: { fillStyle: dark },
+        label: 'leftLowerArm', health: 20
+      });
+      const rightUpperArm = Bodies.rectangle(x + 22, y - 28, 11, 28, {
+        collisionFilter: { group }, chamfer: { radius: 4 },
+        friction: 0.7, render: { fillStyle: dark },
+        label: 'rightUpperArm', health: 25
+      });
+      const rightLowerArm = Bodies.rectangle(x + 28, y - 5, 10, 26, {
+        collisionFilter: { group }, chamfer: { radius: 4 },
+        friction: 0.7, render: { fillStyle: dark },
+        label: 'rightLowerArm', health: 20
       });
 
-      const rightArm = Bodies.rectangle(x + 25, y - 25, 12, 35, {
-        collisionFilter: { group },
-        chamfer: { radius: 5 },
-        friction: 0.7,
-        render: { fillStyle: isPlayer ? '#ff6b6b' : '#777777' }
+      // Legs (upper + lower)
+      const leftUpperLeg = Bodies.rectangle(x - 10, y + 28, 13, 32, {
+        collisionFilter: { group }, chamfer: { radius: 5 },
+        friction: 0.9, render: { fillStyle: dark },
+        label: 'leftUpperLeg', health: 30
+      });
+      const leftLowerLeg = Bodies.rectangle(x - 11, y + 58, 11, 30, {
+        collisionFilter: { group }, chamfer: { radius: 4 },
+        friction: 0.95, render: { fillStyle: dark },
+        label: 'leftLowerLeg', health: 25
+      });
+      const rightUpperLeg = Bodies.rectangle(x + 10, y + 28, 13, 32, {
+        collisionFilter: { group }, chamfer: { radius: 5 },
+        friction: 0.9, render: { fillStyle: dark },
+        label: 'rightUpperLeg', health: 30
+      });
+      const rightLowerLeg = Bodies.rectangle(x + 11, y + 58, 11, 30, {
+        collisionFilter: { group }, chamfer: { radius: 4 },
+        friction: 0.95, render: { fillStyle: dark },
+        label: 'rightLowerLeg', health: 25
       });
 
-      const leftLeg = Bodies.rectangle(x - 12, y + 35, 14, 40, {
-        collisionFilter: { group },
-        chamfer: { radius: 5 },
-        friction: 0.9,
-        render: { fillStyle: isPlayer ? '#c73e54' : '#666666' }
-      });
-
-      const rightLeg = Bodies.rectangle(x + 12, y + 35, 14, 40, {
-        collisionFilter: { group },
-        chamfer: { radius: 5 },
-        friction: 0.9,
-        render: { fillStyle: isPlayer ? '#c73e54' : '#666666' }
-      });
+      const parts = [head, torso, leftUpperArm, leftLowerArm, rightUpperArm, rightLowerArm,
+                     leftUpperLeg, leftLowerLeg, rightUpperLeg, rightLowerLeg];
 
       // Joints
       const constraints = [
-        // Head to torso
-        Constraint.create({
-          bodyA: head, bodyB: torso,
-          pointA: { x: 0, y: 12 }, pointB: { x: 0, y: -20 },
-          stiffness: 0.7, length: 2
-        }),
-        // Arms
-        Constraint.create({
-          bodyA: torso, bodyB: leftArm,
-          pointA: { x: -12, y: -15 }, pointB: { x: 0, y: -12 },
-          stiffness: 0.5, length: 3
-        }),
-        Constraint.create({
-          bodyA: torso, bodyB: rightArm,
-          pointA: { x: 12, y: -15 }, pointB: { x: 0, y: -12 },
-          stiffness: 0.5, length: 3
-        }),
-        // Legs
-        Constraint.create({
-          bodyA: torso, bodyB: leftLeg,
-          pointA: { x: -8, y: 20 }, pointB: { x: 0, y: -15 },
-          stiffness: 0.6, length: 3
-        }),
-        Constraint.create({
-          bodyA: torso, bodyB: rightLeg,
-          pointA: { x: 8, y: 20 }, pointB: { x: 0, y: -15 },
-          stiffness: 0.6, length: 3
-        })
+        // Head
+        Constraint.create({ bodyA: head, bodyB: torso, pointA: {x:0,y:11}, pointB: {x:0,y:-19}, stiffness: 0.75, length: 1 }),
+        // Left arm
+        Constraint.create({ bodyA: torso, bodyB: leftUpperArm, pointA: {x:-12,y:-14}, pointB: {x:0,y:-11}, stiffness: 0.55, length: 2 }),
+        Constraint.create({ bodyA: leftUpperArm, bodyB: leftLowerArm, pointA: {x:0,y:12}, pointB: {x:0,y:-10}, stiffness: 0.5, length: 2 }),
+        // Right arm
+        Constraint.create({ bodyA: torso, bodyB: rightUpperArm, pointA: {x:12,y:-14}, pointB: {x:0,y:-11}, stiffness: 0.55, length: 2 }),
+        Constraint.create({ bodyA: rightUpperArm, bodyB: rightLowerArm, pointA: {x:0,y:12}, pointB: {x:0,y:-10}, stiffness: 0.5, length: 2 }),
+        // Left leg
+        Constraint.create({ bodyA: torso, bodyB: leftUpperLeg, pointA: {x:-8,y:19}, pointB: {x:0,y:-13}, stiffness: 0.65, length: 2 }),
+        Constraint.create({ bodyA: leftUpperLeg, bodyB: leftLowerLeg, pointA: {x:0,y:14}, pointB: {x:0,y:-12}, stiffness: 0.6, length: 2 }),
+        // Right leg
+        Constraint.create({ bodyA: torso, bodyB: rightUpperLeg, pointA: {x:8,y:19}, pointB: {x:0,y:-13}, stiffness: 0.65, length: 2 }),
+        Constraint.create({ bodyA: rightUpperLeg, bodyB: rightLowerLeg, pointA: {x:0,y:14}, pointB: {x:0,y:-12}, stiffness: 0.6, length: 2 })
       ];
 
-      const parts = [head, torso, leftArm, rightArm, leftLeg, rightLeg];
       Composite.add(engine.world, [...parts, ...constraints]);
 
       return {
-        parts,
-        head,
-        torso,
-        leftArm,
-        rightArm,
-        leftLeg,
-        rightLeg,
-        constraints,
+        parts, constraints,
+        head, torso,
+        rightLowerArm,          // used for gun
         isPlayer,
-        health: isPlayer ? 100 : 40,
+        alive: true,
         canJump: true
       };
     }
 
-    // Create player
-    let player = createRagdoll(300, height - 150, true);
-
-    // Create some enemies
-    let enemies = [
-      createRagdoll(700, height - 150),
-      createRagdoll(950, height - 320),
-      createRagdoll(width - 250, height - 150)
+    // ========== LEVELS ==========
+    const levels = [
+      // Level 1
+      {
+        playerStart: { x: 200, y: height - 200 },
+        platforms: [
+          { x: width/2, y: height-25, w: width+100, h: 50 },
+          { x: 500, y: height-160, w: 180, h: 18 },
+          { x: 800, y: height-260, w: 160, h: 18 }
+        ],
+        enemies: [
+          { x: 600, y: height-200 },
+          { x: 900, y: height-300 }
+        ],
+        goalX: width - 150
+      },
+      // Level 2
+      {
+        playerStart: { x: 180, y: height - 200 },
+        platforms: [
+          { x: width/2, y: height-25, w: width+100, h: 50 },
+          { x: 350, y: height-150, w: 140, h: 16 },
+          { x: 600, y: height-240, w: 140, h: 16 },
+          { x: 900, y: height-180, w: 180, h: 16 },
+          { x: 1200, y: height-300, w: 150, h: 16 }
+        ],
+        enemies: [
+          { x: 450, y: height-200 },
+          { x: 750, y: height-280 },
+          { x: 1050, y: height-220 },
+          { x: 1300, y: height-340 }
+        ],
+        goalX: width - 100
+      },
+      // Level 3 - harder
+      {
+        playerStart: { x: 150, y: height - 200 },
+        platforms: [
+          { x: width/2, y: height-25, w: width+200, h: 50 },
+          { x: 400, y: height-140, w: 120, h: 16 },
+          { x: 650, y: height-230, w: 100, h: 16 },
+          { x: 900, y: height-160, w: 130, h: 16 },
+          { x: 1150, y: height-280, w: 140, h: 16 },
+          { x: 1400, y: height-200, w: 160, h: 16 }
+        ],
+        enemies: [
+          { x: 420, y: height-190 },
+          { x: 700, y: height-280 },
+          { x: 950, y: height-210 },
+          { x: 1200, y: height-330 },
+          { x: 1500, y: height-250 }
+        ],
+        goalX: width - 80
+      }
     ];
 
-    // Gun (visual + shooting origin)
+    let currentLevel = 0;
+    let player = null;
+    let enemies = [];
+    let platforms = [];
+    let goalMarker = null;
+    let bullets = [];
     let gunAngle = 0;
+    let levelFinished = false;
 
-    // Bullets
-    const bullets = [];
+    function clearWorld() {
+      const all = Composite.allBodies(engine.world).concat(Composite.allConstraints(engine.world));
+      all.forEach(obj => {
+        if (!obj.isStatic || obj.label === 'platform' || obj.label === 'goal') {
+          Composite.remove(engine.world, obj);
+        }
+      });
+      // remove old platforms
+      platforms.forEach(p => Composite.remove(engine.world, p));
+      if (goalMarker) Composite.remove(engine.world, goalMarker);
+      platforms = [];
+      enemies = [];
+      bullets = [];
+      bloodParticles.length = 0;
+    }
 
-    // Input
+    function loadLevel(index) {
+      clearWorld();
+      levelFinished = false;
+      document.getElementById('level-complete').style.display = 'none';
+      document.getElementById('level-num').textContent = index + 1;
+
+      const level = levels[index];
+
+      // Platforms
+      level.platforms.forEach(p => {
+        const plat = Bodies.rectangle(p.x, p.y, p.w, p.h, {
+          isStatic: true,
+          render: { fillStyle: '#0f3460' },
+          label: 'platform'
+        });
+        platforms.push(plat);
+        Composite.add(engine.world, plat);
+      });
+
+      // Goal marker
+      goalMarker = Bodies.rectangle(level.goalX, height - 80, 40, 80, {
+        isStatic: true,
+        render: { fillStyle: '#00ff88' },
+        label: 'goal'
+      });
+      Composite.add(engine.world, goalMarker);
+
+      // Player
+      player = createRagdoll(level.playerStart.x, level.playerStart.y, true);
+
+      // Enemies
+      level.enemies.forEach(e => {
+        enemies.push(createRagdoll(e.x, e.y, false));
+      });
+    }
+
+    function nextLevel() {
+      currentLevel++;
+      if (currentLevel >= levels.length) {
+        alert("You beat all levels! Restarting...");
+        currentLevel = 0;
+      }
+      loadLevel(currentLevel);
+    }
+
+    // ========== SHOOTING + GORE ==========
+    function shoot() {
+      if (!player || !player.alive || levelFinished) return;
+
+      const hand = player.rightLowerArm;
+      const startX = hand.position.x + Math.cos(gunAngle) * 22;
+      const startY = hand.position.y + Math.sin(gunAngle) * 22;
+
+      const bullet = Bodies.circle(startX, startY, 4.5, {
+        frictionAir: 0.01,
+        density: 0.04,
+        restitution: 0.1,
+        render: { fillStyle: '#ffff00' },
+        label: 'bullet'
+      });
+
+      Body.setVelocity(bullet, {
+        x: Math.cos(gunAngle) * 32,
+        y: Math.sin(gunAngle) * 32
+      });
+
+      Composite.add(engine.world, bullet);
+      bullets.push(bullet);
+
+      // Recoil
+      Body.applyForce(hand, hand.position, {
+        x: -Math.cos(gunAngle) * 0.045,
+        y: -Math.sin(gunAngle) * 0.045
+      });
+    }
+
+    // Damage + dismemberment
+    function damagePart(part, amount, impactX, impactY) {
+      if (!part.health) return;
+      part.health -= amount;
+
+      spawnBlood(part.position.x, part.position.y, 10, 7);
+
+      if (part.health <= 0) {
+        // Find and break constraints connected to this part
+        const toRemove = [];
+        Composite.allConstraints(engine.world).forEach(c => {
+          if (c.bodyA === part || c.bodyB === part) {
+            toRemove.push(c);
+          }
+        });
+        toRemove.forEach(c => Composite.remove(engine.world, c));
+
+        // Extra blood burst
+        spawnBlood(part.position.x, part.position.y, 18, 10);
+
+        // Make the part fly
+        Body.applyForce(part, part.position, {
+          x: (part.position.x - impactX) * 0.015,
+          y: (part.position.y - impactY) * 0.015 - 0.02
+        });
+      }
+    }
+
+    Events.on(engine, 'collisionStart', e => {
+      e.pairs.forEach(pair => {
+        let bullet = null;
+        let other = null;
+
+        if (pair.bodyA.label === 'bullet') { bullet = pair.bodyA; other = pair.bodyB; }
+        if (pair.bodyB.label === 'bullet') { bullet = pair.bodyB; other = pair.bodyA; }
+
+        if (bullet && other) {
+          // Hit an enemy part?
+          enemies.forEach(enemy => {
+            if (enemy.parts.includes(other) && enemy.alive) {
+              damagePart(other, 22, bullet.position.x, bullet.position.y);
+
+              // Check if enemy is basically dead
+              const aliveParts = enemy.parts.filter(p => p.health > 0).length;
+              if (aliveParts < 4) {
+                enemy.alive = false;
+                enemy.constraints.forEach(c => {
+                  try { c.stiffness = 0.03; } catch(e){}
+                });
+              }
+            }
+          });
+
+          // Also allow shooting your own limbs (for fun chaos)
+          if (player && player.parts.includes(other)) {
+            damagePart(other, 15, bullet.position.x, bullet.position.y);
+          }
+
+          // Remove bullet
+          setTimeout(() => {
+            Composite.remove(engine.world, bullet);
+            const i = bullets.indexOf(bullet);
+            if (i > -1) bullets.splice(i, 1);
+          }, 30);
+        }
+      });
+    });
+
+    // ========== INPUT ==========
     const keys = {};
-    window.addEventListener('keydown', e => keys[e.code] = true);
+    window.addEventListener('keydown', e => {
+      keys[e.code] = true;
+      if (e.code === 'KeyR') loadLevel(currentLevel);
+    });
     window.addEventListener('keyup', e => keys[e.code] = false);
 
     let mouseX = 0, mouseY = 0;
@@ -204,147 +423,66 @@
       mouseX = e.clientX;
       mouseY = e.clientY;
     });
-
     window.addEventListener('mousedown', e => {
       if (e.button === 0) shoot();
     });
 
-    window.addEventListener('keydown', e => {
-      if (e.code === 'KeyR') resetGame();
-    });
-
-    function shoot() {
-      if (!player || player.health <= 0) return;
-
-      const hand = player.rightArm;
-      const start = {
-        x: hand.position.x + Math.cos(gunAngle) * 25,
-        y: hand.position.y + Math.sin(gunAngle) * 25
-      };
-
-      const speed = 28;
-      const bullet = Bodies.circle(start.x, start.y, 4, {
-        frictionAir: 0.01,
-        density: 0.05,
-        restitution: 0.3,
-        render: { fillStyle: '#ffff00' },
-        label: 'bullet'
-      });
-
-      Body.setVelocity(bullet, {
-        x: Math.cos(gunAngle) * speed,
-        y: Math.sin(gunAngle) * speed
-      });
-
-      Composite.add(engine.world, bullet);
-      bullets.push(bullet);
-
-      // Recoil on the arm
-      Body.applyForce(hand, hand.position, {
-        x: -Math.cos(gunAngle) * 0.03,
-        y: -Math.sin(gunAngle) * 0.03
-      });
-    }
-
-    // Collision: bullets vs enemies
-    Events.on(engine, 'collisionStart', event => {
-      event.pairs.forEach(pair => {
-        const labels = [pair.bodyA.label, pair.bodyB.label];
-        if (labels.includes('bullet')) {
-          const bullet = pair.bodyA.label === 'bullet' ? pair.bodyA : pair.bodyB;
-          const other = bullet === pair.bodyA ? pair.bodyB : pair.bodyA;
-
-          // Check if hit an enemy part
-          enemies.forEach(enemy => {
-            if (enemy.parts.includes(other) && enemy.health > 0) {
-              enemy.health -= 20;
-              Body.applyForce(other, other.position, {
-                x: (other.position.x - bullet.position.x) * 0.008,
-                y: (other.position.y - bullet.position.y) * 0.008
-              });
-
-              if (enemy.health <= 0) {
-                // Make fully limp
-                enemy.constraints.forEach(c => c.stiffness = 0.05);
-              }
-            }
-          });
-
-          // Remove bullet after a short time or on hit
-          setTimeout(() => {
-            Composite.remove(engine.world, bullet);
-            const idx = bullets.indexOf(bullet);
-            if (idx > -1) bullets.splice(idx, 1);
-          }, 50);
-        }
-      });
-    });
-
-    function resetGame() {
-      // Clear everything dynamic
-      const toRemove = [];
-      Composite.allBodies(engine.world).forEach(b => {
-        if (!b.isStatic) toRemove.push(b);
-      });
-      Composite.allConstraints(engine.world).forEach(c => toRemove.push(c));
-      toRemove.forEach(obj => Composite.remove(engine.world, obj));
-
-      bullets.length = 0;
-
-      player = createRagdoll(300, height - 150, true);
-      enemies = [
-        createRagdoll(700, height - 150),
-        createRagdoll(950, height - 320),
-        createRagdoll(width - 250, height - 150)
-      ];
-    }
-
-    // Main update loop
+    // ========== GAME LOOP ==========
     Events.on(engine, 'beforeUpdate', () => {
-      if (!player || player.health <= 0) return;
+      // Clean up old blood particles
+      for (let i = bloodParticles.length - 1; i >= 0; i--) {
+        const p = bloodParticles[i];
+        p.life--;
+        if (p.life <= 0 || p.position.y > height + 100) {
+          Composite.remove(engine.world, p);
+          bloodParticles.splice(i, 1);
+        }
+      }
+
+      if (!player || !player.alive || levelFinished) return;
 
       const torso = player.torso;
-      const moveForce = 0.012;
-      const jumpForce = -0.22;
+      const force = 0.014;
 
-      // Horizontal movement
-      if (keys['KeyA'] || keys['ArrowLeft']) {
-        Body.applyForce(torso, torso.position, { x: -moveForce, y: 0 });
-      }
-      if (keys['KeyD'] || keys['ArrowRight']) {
-        Body.applyForce(torso, torso.position, { x: moveForce, y: 0 });
-      }
+      if (keys['KeyA'] || keys['ArrowLeft']) Body.applyForce(torso, torso.position, { x: -force, y: 0 });
+      if (keys['KeyD'] || keys['ArrowRight']) Body.applyForce(torso, torso.position, { x: force, y: 0 });
 
-      // Jump (simple ground check)
       if ((keys['KeyW'] || keys['Space'] || keys['ArrowUp']) && player.canJump) {
-        Body.applyForce(torso, torso.position, { x: 0, y: jumpForce });
+        Body.applyForce(torso, torso.position, { x: 0, y: -0.26 });
         player.canJump = false;
-        setTimeout(() => player.canJump = true, 700);
+        setTimeout(() => player.canJump = true, 800);
       }
 
-      // Aim gun toward mouse
-      const hand = player.rightArm;
+      // Aim
+      const hand = player.rightLowerArm;
       gunAngle = Math.atan2(mouseY - hand.position.y, mouseX - hand.position.x);
 
-      // Slightly pull the arm toward the aim direction (helps aiming)
-      const pull = 0.0008;
+      // Gentle pull so arm follows aim
       Body.applyForce(hand, hand.position, {
-        x: Math.cos(gunAngle) * pull,
-        y: Math.sin(gunAngle) * pull
+        x: Math.cos(gunAngle) * 0.0011,
+        y: Math.sin(gunAngle) * 0.0011
       });
+
+      // Check goal
+      if (player.torso.position.x > levels[currentLevel].goalX - 30) {
+        levelFinished = true;
+        document.getElementById('level-complete').style.display = 'block';
+      }
     });
 
-    // Keep camera roughly on the player
+    // Camera follow
     Events.on(render, 'beforeRender', () => {
       if (player && player.torso) {
         Render.lookAt(render, {
-          min: { x: player.torso.position.x - width/2, y: player.torso.position.y - height/2 },
-          max: { x: player.torso.position.x + width/2, y: player.torso.position.y + height/2 }
+          min: { x: player.torso.position.x - width/2.2, y: player.torso.position.y - height/2.2 },
+          max: { x: player.torso.position.x + width/2.2, y: player.torso.position.y + height/2.2 }
         });
       }
     });
 
-    // Handle window resize
+    // Start
+    loadLevel(0);
+
     window.addEventListener('resize', () => {
       render.canvas.width = window.innerWidth;
       render.canvas.height = window.innerHeight;
